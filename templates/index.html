@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>地表水体遥感边界提取与扩张萎缩研判系统 V1.0</title>
+<style>
+  :root{
+    --bg:#0e1013;
+    --panel:#14171b;
+    --panel-2:#181c21;
+    --input:#0f1216;
+    --line:#252a31;
+    --line-2:#313842;
+    --ink:#e7eaee;
+    --ink-2:#a3abb6;
+    --ink-3:#707884;
+    --accent:#5b8def;
+    --accent-2:#3f74d8;
+    --green:#43b39a;
+    --amber:#d99b45;
+    --red:#d9604f;
+    --r:6px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  [hidden]{display:none !important}
+  html,body{height:100%}
+  body{
+    background:var(--bg);color:var(--ink);
+    font:13px/1.6 "Microsoft YaHei","PingFang SC",system-ui,-apple-system,sans-serif;
+    -webkit-font-smoothing:antialiased;overflow:hidden;
+  }
+  .num{font-variant-numeric:tabular-nums;letter-spacing:-.1px}
+
+  .appbar{
+    position:relative;height:60px;display:flex;align-items:center;justify-content:center;
+    background:var(--panel);border-bottom:1px solid var(--line);padding:0 170px;
+  }
+  .title{
+    font-size:20px;font-weight:600;letter-spacing:3.5px;text-align:center;color:#f0f3f7;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .status-pill{
+    position:absolute;right:16px;top:50%;transform:translateY(-50%);
+    display:flex;align-items:center;gap:7px;
+    padding:5px 11px;border-radius:20px;background:var(--panel-2);
+    border:1px solid var(--line);font-size:11.5px;color:var(--ink-2);
+  }
+  .status-pill i{width:6px;height:6px;border-radius:50%;background:var(--green)}
+  .status-pill.busy i{background:var(--amber);animation:blink 1.1s ease-in-out infinite}
+  @keyframes blink{50%{opacity:.3}}
+
+  .layout{display:flex;height:calc(100vh - 60px - 28px)}
+
+  .rail{
+    width:280px;flex:0 0 280px;background:var(--panel);border-right:1px solid var(--line);
+    overflow-y:auto;padding:4px 0 20px;
+  }
+  .rail::-webkit-scrollbar,.panel::-webkit-scrollbar{width:8px}
+  .rail::-webkit-scrollbar-thumb,.panel::-webkit-scrollbar-thumb{background:#242a32;border-radius:8px}
+  .rail::-webkit-scrollbar-thumb:hover,.panel::-webkit-scrollbar-thumb:hover{background:#303842}
+
+  .blk{padding:16px 16px 18px;border-bottom:1px solid var(--line)}
+  .blk:last-child{border-bottom:none}
+  .blk-h{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+  .blk-h b{font-size:12.5px;font-weight:600;color:var(--ink)}
+  .blk-h s{
+    text-decoration:none;width:16px;height:16px;border-radius:50%;background:var(--panel-2);
+    border:1px solid var(--line-2);color:var(--ink-3);font-size:9.5px;
+    display:flex;align-items:center;justify-content:center;
+  }
+
+  .seg-ctrl{
+    display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:2px;margin-bottom:12px;
+    background:var(--input);border:1px solid var(--line);border-radius:var(--r);
+  }
+  .seg-ctrl button{
+    padding:6px 0;border:none;border-radius:4px;background:transparent;cursor:pointer;
+    color:var(--ink-3);font:11.5px/1 "Microsoft YaHei",sans-serif;transition:.15s;
+  }
+  .seg-ctrl button:hover{color:var(--ink-2)}
+  .seg-ctrl button.on{background:var(--panel-2);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+
+  .slot{
+    display:block;position:relative;cursor:pointer;padding:9px 28px 9px 11px;margin-bottom:8px;
+    background:var(--input);border:1px solid var(--line);border-radius:var(--r);transition:.15s;
+  }
+  .slot:hover{border-color:var(--line-2);background:#12161b}
+  .slot.on{border-color:#33507f;background:#111925}
+  .slot input{display:none}
+  .slot-k{display:block;font-size:11px;color:var(--ink-3)}
+  .slot.on .slot-k{color:#7d9dd3}
+  .slot-v{display:block;margin-top:3px;font-size:11.5px;color:var(--ink);word-break:break-all;line-height:1.45}
+  .slot-m{display:block;margin-top:2px;font-size:10.5px;color:var(--ink-3)}
+  .slot .clr{
+    position:absolute;right:6px;top:6px;width:16px;height:16px;border:none;border-radius:4px;
+    background:transparent;color:var(--ink-3);font-size:14px;line-height:1;cursor:pointer;display:none;
+  }
+  .slot.on .clr{display:block}
+  .slot .clr:hover{background:#232b35;color:var(--ink)}
+
+  .hint{font-size:10.5px;line-height:1.7;color:var(--ink-3);margin-top:2px}
+  .hint.wrap{margin-top:10px}
+
+  .row{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}
+  .row label{font-size:12px;color:var(--ink-2)}
+  .row output{font-size:13.5px;font-weight:600;color:var(--accent)}
+
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:4px;
+    background:linear-gradient(90deg,#2b3743 0%,#3f6fb0 50%,#2b3743 100%);
+    outline:none;margin:4px 0 3px;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:#e7eaee;border:none;box-shadow:0 1px 4px rgba(0,0,0,.5);cursor:ew-resize;
+  }
+  .scale{display:flex;justify-content:space-between;font-size:10px;color:var(--ink-3);margin-bottom:11px}
+
+  .field{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+  .field span{font-size:12px;color:var(--ink-2)}
+  .field input{
+    width:82px;padding:5px 8px;background:var(--input);border:1px solid var(--line);
+    border-radius:5px;color:var(--ink);font:12px/1.3 inherit;text-align:right;outline:none;
+  }
+  .field input:focus{border-color:var(--accent)}
+
+  .presets{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:11px}
+  .presets button{
+    padding:6px 0;background:var(--input);border:1px solid var(--line);border-radius:5px;
+    color:var(--ink-3);font:11px/1 inherit;cursor:pointer;transition:.15s;
+  }
+  .presets button:hover{border-color:#3d5a86;color:var(--accent)}
+
+  .bands{display:grid;grid-template-columns:1fr 54px 1fr 54px;gap:6px;align-items:center;margin-bottom:10px}
+  .bands label{font-size:12px;color:var(--ink-2)}
+  .bands input{
+    width:100%;padding:5px 4px;background:var(--input);border:1px solid var(--line);
+    border-radius:5px;color:var(--ink);font:11.5px/1.2 inherit;text-align:center;outline:none;
+  }
+  .bands input:focus{border-color:var(--accent)}
+
+  .exec{
+    width:100%;padding:10px 0;border:none;border-radius:var(--r);cursor:pointer;
+    background:var(--accent-2);color:#fff;font:13px/1 "Microsoft YaHei",sans-serif;
+    letter-spacing:1px;transition:.15s;box-shadow:0 1px 2px rgba(0,0,0,.3);
+  }
+  .exec:hover{background:#4a83e4}
+  .exec:disabled{background:#20262e;color:var(--ink-3);cursor:not-allowed;box-shadow:none}
+  .msg{
+    margin-top:11px;padding:8px 10px;border-radius:5px;font-size:11.5px;line-height:1.6;
+    background:#1a1416;color:#e0a49c;border-left:2px solid var(--red);
+  }
+  .msg.ok{background:#111a17;color:#8fcbb9;border-left-color:var(--green)}
+
+  .work{flex:1;display:flex;flex-direction:column;gap:12px;padding:12px;min-width:0;overflow:hidden}
+
+  .viewer{
+    flex:1;display:flex;flex-direction:column;min-height:200px;overflow:hidden;
+    background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  }
+  .vbar{
+    display:flex;align-items:center;height:40px;padding:0 12px;
+    border-bottom:1px solid var(--line);background:var(--panel-2);gap:10px;
+  }
+  .tabs{display:flex;height:40px;gap:2px}
+  .tabs button{
+    position:relative;padding:0 12px;height:40px;background:transparent;border:none;
+    color:var(--ink-3);font:12.5px/1 "Microsoft YaHei",sans-serif;cursor:pointer;transition:.15s;
+  }
+  .tabs button:hover:not(:disabled){color:var(--ink-2)}
+  .tabs button.active{color:var(--ink)}
+  .tabs button.active::after{
+    content:"";position:absolute;left:12px;right:12px;bottom:0;height:2px;
+    background:var(--accent);border-radius:2px 2px 0 0;
+  }
+  .tabs button:disabled{cursor:not-allowed;opacity:.4}
+
+  .roi-tools{margin-left:auto;display:flex;gap:6px}
+  .roi-tools button{
+    padding:6px 11px;border:1px solid var(--line-2);border-radius:5px;background:var(--input);
+    color:var(--ink-2);font:11.5px/1 "Microsoft YaHei",sans-serif;cursor:pointer;transition:.15s;
+  }
+  .roi-tools button:hover:not(:disabled){border-color:#3d5a86;color:var(--accent)}
+  .roi-tools button:disabled{opacity:.35;cursor:not-allowed}
+  .roi-tools button.primary{background:var(--accent-2);border-color:var(--accent-2);color:#fff}
+  .roi-tools button.primary:hover{background:#4a83e4}
+
+  .stage{
+    position:relative;flex:1;display:flex;align-items:center;justify-content:center;
+    overflow:hidden;background:#0b0d10;
+  }
+  .stage img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+  .empty{text-align:center;padding:0 24px}
+  .empty p{font-size:13px;color:var(--ink-2)}
+  .empty small{display:block;margin-top:6px;font-size:11.5px;color:var(--ink-3)}
+
+  .roi-layer{position:absolute;z-index:3;pointer-events:none;overflow:hidden}
+  .roi-layer.drawing{pointer-events:auto;cursor:crosshair}
+  .roi-rect{
+    position:absolute;border:1px dashed var(--accent);background:rgba(91,141,239,.13);
+  }
+  .scan{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,12,15,.6)}
+  .scan b{position:relative;z-index:2;font-size:12px;color:#a9c4f0;letter-spacing:.5px}
+  .scan::before{
+    content:"";position:absolute;left:0;right:0;height:45%;
+    background:linear-gradient(180deg,transparent,rgba(91,141,239,.14),transparent);
+    animation:scanmove 1.2s linear infinite;
+  }
+  @keyframes scanmove{0%{top:-45%}100%{top:100%}}
+
+  .vfoot{
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-height:34px;padding:6px 12px;
+    border-top:1px solid var(--line);background:var(--panel-2);
+  }
+  .legend{display:flex;gap:13px;flex-wrap:wrap}
+  .legend span{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--ink-3)}
+  .legend i{width:9px;height:9px;border-radius:2px}
+  .vfoot .cap{margin-left:auto;font-size:11px;color:var(--ink-3)}
+
+  .lower{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;height:362px;flex:0 0 362px}
+  .panel{
+    background:var(--panel);border:1px solid var(--line);border-radius:8px;
+    padding:0 14px 12px;overflow-y:auto;
+  }
+  .p-h{
+    display:flex;align-items:baseline;gap:8px;padding:9px 0 7px;margin-bottom:5px;
+    border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:1;
+  }
+  .p-h h3{font-size:12.5px;font-weight:600}
+  .p-h span{margin-left:auto;font-size:10.5px;color:var(--ink-3)}
+
+  .tbl{width:100%;border-collapse:collapse}
+  .tbl td{padding:4px 0;border-bottom:1px solid #1b2027;font-size:12px}
+  .tbl tr:last-child td{border-bottom:none}
+  .tbl td.k{color:var(--ink-2)}
+  .tbl td.v{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+  .tbl td.u{width:36px;padding-left:6px;font-size:10.5px;color:var(--ink-3)}
+  .tbl tr.up td.v{color:var(--green)}
+  .tbl tr.down td.v{color:var(--amber)}
+
+  .warnnote{
+    margin:10px 0 2px;padding:8px 10px;border-radius:5px;font-size:11.5px;line-height:1.6;
+    background:#1a1710;color:#d7b077;border-left:2px solid var(--amber);
+  }
+  .warnnote.danger{background:#1a1214;color:#e0a49c;border-left-color:var(--red)}
+
+  .out{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .out a{
+    display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 4px;
+    border:1px solid var(--line);border-radius:5px;background:var(--input);
+    color:var(--ink-2);text-decoration:none;font-size:11px;transition:.15s;text-align:center;
+  }
+  .out a span{font-size:9px;color:var(--ink-3);letter-spacing:.3px}
+  .out a:hover{border-color:#3d5a86;color:var(--ink)}
+  .out a.off{opacity:.35;pointer-events:none}
+
+  .mixbar{display:flex;gap:2px;height:10px;margin-bottom:10px;border-radius:4px;overflow:hidden}
+  .mixbar .seg{height:100%;transition:flex .3s}
+  .mixleg{display:flex;flex-wrap:wrap;gap:13px;margin-bottom:12px}
+  .mixleg span{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--ink-3)}
+  .mixleg i{width:8px;height:8px;border-radius:2px}
+  .mixleg b{color:var(--ink-2);font-weight:600;font-variant-numeric:tabular-nums}
+
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:4px}
+  .kpi{background:var(--input);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+  .kpi span{display:block;font-size:10.5px;color:var(--ink-3)}
+  .kpi b{display:block;margin-top:4px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+
+  #hist{display:block;width:100%;height:108px}
+  .histleg{display:flex;gap:14px;margin-top:6px}
+  .histleg span{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--ink-3)}
+  .histleg i{width:12px;height:2px;border-radius:2px;background:var(--accent)}
+  .histleg span:nth-child(2) i{background:var(--green)}
+  .histleg i.thr{width:1px;height:9px;background:var(--amber);margin:0 5px}
+
+  .statusbar{
+    height:28px;display:flex;align-items:center;padding:0 18px;gap:0;
+    background:var(--panel);border-top:1px solid var(--line);
+    font-size:10.5px;color:var(--ink-3);
+  }
+  .statusbar span{padding:0 12px;border-right:1px solid var(--line);white-space:nowrap}
+  .statusbar span:first-child{padding-left:0}
+  .statusbar span:last-child{border-right:none;margin-left:auto;padding-right:0}
+
+  @media(max-width:1080px){
+    body{overflow:auto}
+    .appbar{padding:0 16px;justify-content:flex-start;gap:12px}
+    .title{font-size:15px;letter-spacing:1px;white-space:normal;text-align:left}
+    .status-pill{position:static;transform:none;margin-left:auto}
+    .layout{flex-direction:column;height:auto}
+    .rail{width:100%;flex:none;border-right:none;border-bottom:1px solid var(--line)}
+    .viewer{height:430px;flex:none}
+    .lower{grid-template-columns:1fr;height:auto;flex:none}
+  }
+</style>
+</head>
+<body>
+
+<div class="appbar">
+  <div class="title">地表水体遥感边界提取与扩张萎缩研判系统</div>
+  <div class="status-pill" id="engine"><i></i><span id="engineTxt">引擎就绪</span></div>
+</div>
+
+<div class="layout">
+  <aside class="rail">
+    <section class="blk">
+      <div class="blk-h"><s>1</s><b>影像数据</b></div>
+      <div class="seg-ctrl" id="modeSw">
+        <button class="on" data-mode="multi">多波段单文件</button>
+        <button data-mode="split">单波段分幅</button>
+      </div>
+      <div id="groupMulti">
+        <label class="slot" id="slot1">
+          <input type="file" id="f1" accept=".tif,.tiff">
+          <span class="slot-k">前期影像</span>
+          <span class="slot-v" id="n1">未载入</span>
+          <span class="slot-m" id="m1">点击选择或拖入 TIF 文件</span>
+          <span class="clr" id="c1" title="移除">×</span>
+        </label>
+        <label class="slot" id="slot2">
+          <input type="file" id="f2" accept=".tif,.tiff">
+          <span class="slot-k">后期影像</span>
+          <span class="slot-v" id="n2">未载入</span>
+          <span class="slot-m" id="m2">点击选择或拖入 TIF 文件</span>
+          <span class="clr" id="c2" title="移除">×</span>
+        </label>
+        <div class="hint">默认按 B3 绿光 / B4 近红外计算，可在下方按传感器调整。</div>
+      </div>
+      <div id="groupSplit" hidden>
+        <label class="slot" id="slot1g">
+          <input type="file" id="f1g" accept=".tif,.tiff">
+          <span class="slot-k">前期 · 绿光</span>
+          <span class="slot-v" id="n1g">未载入</span>
+          <span class="clr" id="c1g" title="移除">×</span>
+        </label>
+        <label class="slot" id="slot1n">
+          <input type="file" id="f1n" accept=".tif,.tiff">
+          <span class="slot-k">前期 · 近红外</span>
+          <span class="slot-v" id="n1n">未载入</span>
+          <span class="clr" id="c1n" title="移除">×</span>
+        </label>
+        <label class="slot" id="slot2g">
+          <input type="file" id="f2g" accept=".tif,.tiff">
+          <span class="slot-k">后期 · 绿光</span>
+          <span class="slot-v" id="n2g">未载入</span>
+          <span class="clr" id="c2g" title="移除">×</span>
+        </label>
+        <label class="slot" id="slot2n">
+          <input type="file" id="f2n" accept=".tif,.tiff">
+          <span class="slot-k">后期 · 近红外</span>
+          <span class="slot-v" id="n2n">未载入</span>
+          <span class="clr" id="c2n" title="移除">×</span>
+        </label>
+        <div class="hint">分幅模式按各文件第 1 波段读取，适用于 Landsat 单波段产品：绿光 SR_B3、近红外 SR_B5。</div>
+      </div>
+    </section>
+
+    <section class="blk">
+      <div class="blk-h"><s>2</s><b>提取参数</b></div>
+      <div class="row">
+        <label for="thrNum">NDWI 分割阈值</label>
+        <output id="thrTag">0.00</output>
+      </div>
+      <input type="range" id="thrRange" min="-1" max="1" step="0.01" value="0">
+      <div class="scale"><span>-1.0</span><span>0.0</span><span>1.0</span></div>
+      <div class="field">
+        <span>精确输入</span>
+        <input type="number" id="thrNum" min="-1" max="1" step="0.01" value="0">
+      </div>
+      <div class="presets">
+        <button class="chip" data-v="-0.1">-.10</button>
+        <button class="chip" data-v="0">.00</button>
+        <button class="chip" data-v="0.1">.10</button>
+        <button class="chip" data-v="0.2">.20</button>
+        <button class="chip" data-v="0.3">.30</button>
+      </div>
+      <div id="bandBox">
+        <div class="bands">
+          <label for="gb">绿光波段</label>
+          <input type="number" id="gb" min="1" step="1" value="3">
+          <label for="nb">近红外</label>
+          <input type="number" id="nb" min="1" step="1" value="4">
+        </div>
+        <div class="hint">Sentinel-2 取 3 / 4；Landsat 8·9 堆栈取 3 / 5。</div>
+      </div>
+    </section>
+
+    <section class="blk">
+      <div class="blk-h"><s>3</s><b>执行解算</b></div>
+      <button class="exec" id="runBtn">开始解算</button>
+      <div class="msg" id="msg" hidden></div>
+    </section>
+
+    <section class="blk" style="border-bottom:none">
+      <div class="blk-h"><s>4</s><b>算法说明</b></div>
+      <div class="hint" style="line-height:2">
+        NDWI = (B3 − B4) / (B3 + B4) ≥ T<br>
+        阈值分割生成两期水体掩膜<br>
+        后期按地理坐标重投影对齐前期<br>
+        仅在两期共同覆盖区统计变化<br>
+        支持在成果图上框选范围统计<br>
+        掩膜矢量化输出边界要素
+      </div>
+    </section>
+  </aside>
+
+  <main class="work">
+    <section class="viewer">
+      <div class="vbar">
+        <div class="tabs" id="tabs">
+          <button data-v="water1" disabled>前期水体</button>
+          <button data-v="water2" disabled>后期水体</button>
+          <button data-v="change" disabled>变化分布</button>
+        </div>
+        <div class="roi-tools">
+          <button id="roiBtn" disabled>框选范围</button>
+          <button id="roiApply" class="primary" hidden>应用范围</button>
+          <button id="roiClear" hidden>重置范围</button>
+        </div>
+      </div>
+      <div class="stage" id="stage">
+        <div class="empty" id="empty">
+          <p>尚未生成成果图层</p>
+          <small>载入两期影像并执行解算后，此处显示水体掩膜、边界与变化分类</small>
+        </div>
+        <img id="view" alt="成果图层" hidden>
+        <div class="roi-layer" id="roiLayer" hidden>
+          <div class="roi-rect" id="roiRect" hidden></div>
+        </div>
+        <div class="scan" id="scan" hidden><b>正在解算影像…</b></div>
+      </div>
+      <div class="vfoot">
+        <div class="legend">
+          <span><i style="background:#2f7fd0"></i>稳定水体</span>
+          <span><i style="background:#3fae74"></i>扩张</span>
+          <span><i style="background:#d99445"></i>萎缩</span>
+          <span><i style="background:#e8edf2"></i>陆地</span>
+          <span><i style="background:#c7cfd8"></i>无数据/非重叠</span>
+          <span><i style="background:#d9604f"></i>水体边界</span>
+        </div>
+        <div class="cap" id="cap">—</div>
+      </div>
+    </section>
+
+    <div class="lower">
+      <section class="panel">
+        <div class="p-h"><h3>水体面积统计</h3><span>单位 km²</span></div>
+        <div class="warnnote" id="warnNote" hidden></div>
+        <table class="tbl"><tbody id="tbl"></tbody></table>
+        <div class="p-h" style="margin-top:4px"><h3>成果输出</h3><span>矢量 / 图像</span></div>
+        <div class="out" id="out">
+          <a class="off" id="dl1" href="#" target="_blank" rel="noopener">前期边界<span>GEOJSON</span></a>
+          <a class="off" id="dl2" href="#" target="_blank" rel="noopener">后期边界<span>GEOJSON</span></a>
+          <a class="off" id="dlc" href="#" target="_blank" rel="noopener">变化图<span>PNG</span></a>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="p-h"><h3>变化构成</h3><span>像元级对比</span></div>
+        <div class="mixbar" id="mixbar">
+          <div class="seg" style="flex:0;background:#2f7fd0"></div>
+          <div class="seg" style="flex:0;background:#3fae74"></div>
+          <div class="seg" style="flex:0;background:#d99445"></div>
+        </div>
+        <div class="mixleg" id="mixleg">
+          <span><i style="background:#2f7fd0"></i>稳定 <b>—</b></span>
+          <span><i style="background:#3fae74"></i>扩张 <b>—</b></span>
+          <span><i style="background:#d99445"></i>萎缩 <b>—</b></span>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><span>扩张面积</span><b id="kExp">—</b></div>
+          <div class="kpi"><span>萎缩面积</span><b id="kShr">—</b></div>
+          <div class="kpi"><span>净变化</span><b id="kNet">—</b></div>
+        </div>
+        <div class="p-h" style="margin-top:10px"><h3>NDWI 频率分布</h3><span>归一化</span></div>
+        <canvas id="hist"></canvas>
+        <div class="histleg">
+          <span><i></i>前期</span><span><i></i>后期</span><span><i class="thr"></i>阈值</span>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="statusbar">
+  <span id="st1">系统就绪</span>
+  <span id="st2">阈值 —</span>
+  <span id="st6">波段 —</span>
+  <span id="st3">影像尺寸 —</span>
+  <span id="st4">空间分辨率 —</span>
+  <span id="st5">坐标系 —</span>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const files = {1: null, 2: null, '1g': null, '1n': null, '2g': null, '2n': null};
+const SLOT_KEYS = ['1', '2', '1g', '1n', '2g', '2n'];
+let mode = 'multi';
+let data = null;
+let viewKey = 'water1';
+
+function fmt(n, d) { return Number(n).toFixed(d === undefined ? 4 : d); }
+function mb(size) { return (size / 1048576).toFixed(2) + ' MB'; }
+
+function acqDate(name) {
+  const m = name.match(/(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/);
+  if (!m) return '';
+  const s = m[0];
+  return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8);
+}
+
+function fileSig(f) { return f ? [f.name, f.size, f.lastModified].join('|') : ''; }
+
+function setSlot(key, file) {
+  if (!file) return;
+  if (!/\.tiff?$/i.test(file.name)) { showMsg('文件格式不符，仅支持 .tif / .tiff', false); return; }
+  files[key] = file;
+  $('slot' + key).classList.add('on');
+  $('n' + key).textContent = file.name;
+  const hint = $('m' + key);
+  const date = acqDate(file.name);
+  if (hint) hint.textContent = mb(file.size) + (date ? ' · 时相 ' + date : ' · 已载入');
+  $('msg').hidden = true;
+}
+
+SLOT_KEYS.forEach(key => {
+  const slot = $('slot' + key);
+  const input = $('f' + key);
+  slot.addEventListener('dragenter', e => { e.preventDefault(); slot.style.borderColor = '#5b8def'; });
+  slot.addEventListener('dragover', e => e.preventDefault());
+  slot.addEventListener('dragleave', e => { e.preventDefault(); slot.style.borderColor = ''; });
+  slot.addEventListener('drop', e => {
+    e.preventDefault();
+    slot.style.borderColor = '';
+    setSlot(key, e.dataTransfer.files[0]);
+  });
+  input.addEventListener('change', e => setSlot(key, e.target.files[0]));
+  $('c' + key).addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    files[key] = null;
+    input.value = '';
+    slot.classList.remove('on');
+    $('n' + key).textContent = '未载入';
+    const hint = $('m' + key);
+    if (hint) hint.textContent = '点击选择或拖入 TIF 文件';
+  });
+});
+
+function setMode(next) {
+  mode = next;
+  document.querySelectorAll('#modeSw button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  $('groupMulti').hidden = mode !== 'multi';
+  $('groupSplit').hidden = mode !== 'split';
+  $('bandBox').hidden = mode === 'split';
+  $('msg').hidden = true;
+}
+
+$('modeSw').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (btn) setMode(btn.dataset.mode);
+});
+
+function syncThreshold(value) {
+  let v = Math.max(-1, Math.min(1, Number(value) || 0));
+  v = Math.round(v * 100) / 100;
+  $('thrRange').value = v;
+  $('thrNum').value = v.toFixed(2);
+  $('thrTag').textContent = v.toFixed(2);
+  $('st2').textContent = '阈值 ' + v.toFixed(2);
+}
+$('thrRange').addEventListener('input', e => syncThreshold(e.target.value));
+$('thrNum').addEventListener('change', e => syncThreshold(e.target.value));
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => syncThreshold(c.dataset.v)));
+
+function showMsg(text, ok) {
+  const box = $('msg');
+  box.textContent = text;
+  box.className = 'msg' + (ok ? ' ok' : '');
+  box.hidden = false;
+}
+function setEngine(state, text) {
+  $('engine').className = 'status-pill' + (state === 'busy' ? ' busy' : '');
+  $('engineTxt').textContent = text;
+}
+
+async function runAnalysis(roi) {
+  $('msg').hidden = true;
+
+  const form = new FormData();
+  if (mode === 'split') {
+    if (!files['1g'] || !files['1n'] || !files['2g'] || !files['2n']) {
+      showMsg('分幅模式需载入前期、后期各自的绿光与近红外文件', false);
+      return;
+    }
+    form.append('file1', files['1g']);
+    form.append('file1_nir', files['1n']);
+    form.append('file2', files['2g']);
+    form.append('file2_nir', files['2n']);
+    form.append('green_band', '1');
+    form.append('nir_band', '1');
+  } else {
+    if (!files[1] || !files[2]) { showMsg('前期与后期影像均需载入', false); return; }
+    form.append('file1', files[1]);
+    form.append('file2', files[2]);
+    form.append('green_band', $('gb').value || '0');
+    form.append('nir_band', $('nb').value || '0');
+  }
+
+  const dup = mode === 'split'
+    ? (fileSig(files['1g']) === fileSig(files['2g']) || fileSig(files['1n']) === fileSig(files['2n']))
+    : fileSig(files[1]) === fileSig(files[2]);
+  if (dup) {
+    showMsg('前期与后期选用了同一文件，两期影像数据相同，变化量必然为 0。请为后期更换另一成像日期的影像。', false);
+    return;
+  }
+
+  form.append('threshold', $('thrRange').value);
+  if (roi) form.append('roi', roi.map(v => v.toFixed(6)).join(','));
+
+  const t0 = performance.now();
+  $('runBtn').disabled = true;
+  $('runBtn').textContent = '解算中…';
+  $('roiApply').disabled = true;
+  $('scan').hidden = false;
+  setEngine('busy', '影像解算中');
+  $('st1').textContent = '正在解算…';
+
+  try {
+    const resp = await fetch('/analyze', { method: 'POST', body: form });
+    const json = await resp.json();
+    if (!json.ok) { throw new Error(json.error || '解算失败'); }
+    data = json.data;
+    appliedRoi = roi || null;
+    clearPendingRoi();
+    render(json.data);
+    const cost = ((performance.now() - t0) / 1000).toFixed(2);
+    const scope = appliedRoi ? ' · 已按框选范围统计' : '';
+    showMsg('解算完成，用时 ' + cost + ' 秒' + scope, true);
+    $('st1').textContent = '解算完成 · ' + cost + ' 秒' + scope;
+    setEngine('ready', '解算完成');
+  } catch (err) {
+    const text = err.message || '解算失败';
+    if (text.indexOf('1 个波段') > -1 && mode !== 'split') {
+      setMode('split');
+      showMsg('已切换为「单波段分幅」模式：请分别选择两期的绿光与近红外文件（Landsat 8/9 为 SR_B3 与 SR_B5）', false);
+    } else {
+      showMsg(text, false);
+    }
+    $('st1').textContent = '解算失败';
+    setEngine('idle', '引擎就绪');
+  } finally {
+    $('runBtn').disabled = false;
+    $('runBtn').textContent = '开始解算';
+    $('roiApply').disabled = false;
+    $('scan').hidden = true;
+  }
+}
+
+$('runBtn').addEventListener('click', () => runAnalysis(appliedRoi));
+
+let drawMode = false;
+let pendingRoi = null;
+let appliedRoi = null;
+let dragStart = null;
+
+function roiLayerBox() {
+  const img = $('view');
+  const layer = $('roiLayer');
+  if (img.hidden || !data) { layer.hidden = true; return null; }
+  const ir = img.getBoundingClientRect();
+  const sr = $('stage').getBoundingClientRect();
+  if (ir.width < 4 || ir.height < 4) { layer.hidden = true; return null; }
+  layer.style.left = (ir.left - sr.left) + 'px';
+  layer.style.top = (ir.top - sr.top) + 'px';
+  layer.style.width = ir.width + 'px';
+  layer.style.height = ir.height + 'px';
+  layer.hidden = false;
+  return { w: ir.width, h: ir.height };
+}
+
+function setRect(x, y, w, h) {
+  const el = $('roiRect');
+  if (w < 2 || h < 2) { el.hidden = true; return; }
+  el.hidden = false;
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  el.style.width = w + 'px';
+  el.style.height = h + 'px';
+}
+
+function clearPendingRoi() {
+  pendingRoi = null;
+  dragStart = null;
+  drawMode = false;
+  $('roiRect').hidden = true;
+  $('roiApply').hidden = true;
+  $('roiBtn').textContent = '框选范围';
+  $('roiLayer').classList.remove('drawing');
+}
+
+function composeRoi(base, sub) {
+  if (!base) return [sub.x0, sub.y0, sub.x1, sub.y1];
+  const w = base[2] - base[0], h = base[3] - base[1];
+  return [base[0] + sub.x0 * w, base[1] + sub.y0 * h,
+          base[0] + sub.x1 * w, base[1] + sub.y1 * h];
+}
+
+$('roiBtn').addEventListener('click', () => {
+  if (!data) return;
+  drawMode = !drawMode;
+  $('roiBtn').textContent = drawMode ? '取消框选' : '框选范围';
+  $('roiLayer').classList.toggle('drawing', drawMode);
+  if (!drawMode) { pendingRoi = null; $('roiApply').hidden = true; $('roiRect').hidden = true; }
+});
+
+$('roiApply').addEventListener('click', () => {
+  if (!pendingRoi) return;
+  runAnalysis(composeRoi(appliedRoi, pendingRoi));
+});
+
+$('roiClear').addEventListener('click', () => {
+  clearPendingRoi();
+  runAnalysis(null);
+});
+
+$('roiLayer').addEventListener('mousedown', e => {
+  if (!drawMode) return;
+  const box = roiLayerBox();
+  if (!box) return;
+  const r = $('roiLayer').getBoundingClientRect();
+  dragStart = { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+  setRect(dragStart.x, dragStart.y, 0, 0);
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', e => {
+  if (!dragStart) return;
+  const r = $('roiLayer').getBoundingClientRect();
+  const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
+  const y = Math.min(Math.max(e.clientY - r.top, 0), r.height);
+  setRect(Math.min(dragStart.x, x), Math.min(dragStart.y, y),
+          Math.abs(x - dragStart.x), Math.abs(y - dragStart.y));
+});
+
+document.addEventListener('mouseup', e => {
+  if (!dragStart) return;
+  const r = $('roiLayer').getBoundingClientRect();
+  const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
+  const y = Math.min(Math.max(e.clientY - r.top, 0), r.height);
+  const px = Math.min(dragStart.x, x), py = Math.min(dragStart.y, y);
+  const pw = Math.abs(x - dragStart.x), ph = Math.abs(y - dragStart.y);
+  dragStart = null;
+  if (pw < 8 || ph < 8) { $('roiRect').hidden = true; pendingRoi = null; $('roiApply').hidden = true; return; }
+  setRect(px, py, pw, ph);
+  pendingRoi = { x0: px / r.width, y0: py / r.height, x1: (px + pw) / r.width, y1: (py + ph) / r.height };
+  $('roiApply').hidden = false;
+});
+
+window.addEventListener('resize', () => roiLayerBox());
+
+$('tabs').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (!btn || btn.disabled) return;
+  viewKey = btn.dataset.v;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b === btn));
+  paintView();
+});
+
+function paintView() {
+  if (!data) return;
+  const img = $('view');
+  img.src = data.images[viewKey];
+  img.hidden = false;
+  img.onload = () => roiLayerBox();
+  $('empty').hidden = true;
+  const s = data.stats;
+  const caps = {
+    water1: '前期水体掩膜 · 阈值 ' + fmt(s.threshold, 2) + ' · 边界要素已矢量化',
+    water2: '后期水体掩膜 · 阈值 ' + fmt(s.threshold, 2) + ' · 边界要素已矢量化',
+    change: '水体变化分类 · 稳定 / 扩张 / 萎缩三分类'
+  };
+  const scope = s.roi ? ' · 已限定框选范围' : '';
+  $('cap').textContent = caps[viewKey] + scope;
+  roiLayerBox();
+}
+
+function render(d) {
+  const s = d.stats;
+
+  const rows = [
+    ['前期水体面积', fmt(s.area1), 'km²', ''],
+    ['后期水体面积', fmt(s.area2), 'km²', ''],
+    ['稳定水域面积', fmt(s.stable), 'km²', ''],
+    ['净变化面积', (s.net > 0 ? '+' : '') + fmt(s.net), 'km²', s.net > 0 ? 'up' : (s.net < 0 ? 'down' : '')],
+    ['面积变化率', (s.rate > 0 ? '+' : '') + fmt(s.rate, 2), '%', ''],
+    ['变化水域占比', fmt(s.change_rate, 2), '%', ''],
+    ['两期有效对比面积', fmt(s.overlap), 'km²', ''],
+    ['两期重叠度', fmt(s.overlap_rate, 2), '%', '']
+  ];
+  $('tbl').innerHTML = rows.map(r =>
+    '<tr class="' + r[3] + '"><td class="k">' + r[0] + '</td>' +
+    '<td class="v">' + r[1] + '</td><td class="u">' + r[2] + '</td></tr>'
+  ).join('');
+
+  const total = Math.max(s.stable + s.expand + s.shrink, 1e-9);
+  const pct = v => (v / total) * 100;
+  const segs = document.querySelectorAll('#mixbar .seg');
+  segs[0].style.flex = String(pct(s.stable) || 0.0001);
+  segs[1].style.flex = String(pct(s.expand) || 0.0001);
+  segs[2].style.flex = String(pct(s.shrink) || 0.0001);
+  $('mixleg').innerHTML =
+    '<span><i style="background:#2f7fd0"></i>稳定 <b>' + fmt(pct(s.stable), 1) + '%</b></span>' +
+    '<span><i style="background:#3fae74"></i>扩张 <b>' + fmt(pct(s.expand), 1) + '%</b></span>' +
+    '<span><i style="background:#d99445"></i>萎缩 <b>' + fmt(pct(s.shrink), 1) + '%</b></span>';
+
+  const wn = $('warnNote');
+  if (s.identical) {
+    wn.className = 'warnnote danger';
+    wn.textContent = '两期影像数据完全一致（同一景/同一时相），变化面积必然为 0，请为后期更换另一成像日期的影像。';
+    wn.hidden = false;
+  } else if (s.overlap_rate < 99.5) {
+    wn.className = 'warnnote';
+    wn.textContent = '两期影像重叠度 ' + fmt(s.overlap_rate, 2) +
+      '%，非重叠区域（灰色）已从扩张/萎缩统计中排除；两期范围差异较大时会降低变化判读的可靠性。';
+    wn.hidden = false;
+  } else {
+    wn.hidden = true;
+  }
+
+  $('kExp').textContent = '+' + fmt(s.expand);
+  $('kShr').textContent = '−' + fmt(s.shrink);
+  const net = $('kNet');
+  net.textContent = (s.net > 0 ? '+' : '') + fmt(s.net);
+  net.style.color = s.net > 0 ? '#43b39a' : (s.net < 0 ? '#d99b45' : '#e7eaee');
+
+  $('dl1').href = d.downloads.water1;
+  $('dl2').href = d.downloads.water2;
+  $('dlc').href = d.downloads.change;
+  ['dl1', 'dl2', 'dlc'].forEach(id => $(id).classList.remove('off'));
+
+  $('st3').textContent = (s.roi ? '范围 ' : '影像尺寸 ') + s.cols + ' × ' + s.rows;
+  $('st6').textContent = '波段 ' + s.bands;
+  $('st4').textContent = '空间分辨率 ≈ ' + s.resolution + ' m';
+  $('st5').textContent = s.crs;
+
+  document.querySelectorAll('#tabs button').forEach(b => b.disabled = false);
+  $('roiBtn').disabled = false;
+  $('roiClear').hidden = !s.roi;
+
+  if (!document.querySelector('#tabs button.active')) {
+    document.querySelector('#tabs button').classList.add('active');
+    viewKey = 'water1';
+  }
+  paintView();
+  drawHist();
+}
+
+function smoothSeries(arr, pass) {
+  let out = arr.slice();
+  for (let p = 0; p < pass; p++) {
+    const next = out.slice();
+    for (let i = 1; i < out.length - 1; i++) {
+      next[i] = (out[i - 1] + out[i] * 2 + out[i + 1]) / 4;
+    }
+    out = next;
+  }
+  return out;
+}
+
+function drawHist() {
+  const cv = $('hist');
+  const w = cv.clientWidth || 320, h = 108;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const top = 10, bottom = h - 18, plotH = bottom - top, left = 1, plotW = w - 2;
+
+  ctx.strokeStyle = 'rgba(255,255,255,.055)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 3; i++) {
+    const y = Math.round(top + plotH * i / 3) + 0.5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,.12)';
+  ctx.beginPath();
+  ctx.moveTo(0, bottom + 0.5); ctx.lineTo(w, bottom + 0.5); ctx.stroke();
+
+  if (!data || !data.hist) {
+    ctx.fillStyle = 'rgba(112,120,132,.9)';
+    ctx.font = '11px "Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('解算后显示两期频数曲线', w / 2, top + plotH / 2);
+    return;
+  }
+
+  const bins = data.hist.bins;
+  const a = smoothSeries(data.hist.period1, 2);
+  const b = smoothSeries(data.hist.period2, 2);
+  const maxA = Math.max.apply(null, a) || 1;
+  const maxB = Math.max.apply(null, b) || 1;
+
+  const xAt = i => left + plotW * (i + 0.5) / bins;
+  const yA = v => bottom - plotH * (v / maxA);
+  const yB = v => bottom - plotH * (v / maxB);
+
+  function trace(arr, yf) {
+    const pts = arr.map((v, i) => [xAt(i), Math.min(Math.max(yf(v), top), bottom)]);
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[i + 2] || p2;
+      const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+      const c1y = Math.min(Math.max(p1[1] + (p2[1] - p0[1]) / 6, top), bottom);
+      const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+      const c2y = Math.min(Math.max(p2[1] - (p3[1] - p1[1]) / 6, top), bottom);
+      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, p2[0], p2[1]);
+    }
+    return pts;
+  }
+
+  const grad = ctx.createLinearGradient(0, top, 0, bottom);
+  grad.addColorStop(0, 'rgba(91,141,239,.30)');
+  grad.addColorStop(1, 'rgba(91,141,239,.02)');
+  trace(a, yA);
+  ctx.lineTo(xAt(bins - 1), bottom);
+  ctx.lineTo(xAt(0), bottom);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  trace(a, yA);
+  ctx.strokeStyle = 'rgba(91,141,239,.95)';
+  ctx.lineWidth = 1.6;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  trace(b, yB);
+  ctx.strokeStyle = 'rgba(67,179,154,.95)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  const thr = data.stats.threshold;
+  const xt = Math.round(left + plotW * (thr + 1) / 2) + 0.5;
+  ctx.save();
+  ctx.setLineDash([3, 4]);
+  ctx.strokeStyle = 'rgba(217,155,69,.75)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(xt, top); ctx.lineTo(xt, bottom); ctx.stroke();
+  ctx.restore();
+
+  ctx.font = '9.5px "Microsoft YaHei",sans-serif';
+  ctx.fillStyle = 'rgba(112,120,132,.95)';
+  ['-1', '-0.5', '0', '0.5', '1'].forEach((t, i) => {
+    const x = left + plotW * i / 4;
+    ctx.textAlign = i === 0 ? 'left' : (i === 4 ? 'right' : 'center');
+    ctx.fillText(t, x, h - 5);
+  });
+
+  ctx.fillStyle = 'rgba(217,155,69,.95)';
+  ctx.textAlign = thr > 0.55 ? 'right' : 'left';
+  ctx.fillText('阈值 ' + fmt(thr, 2), xt + (thr > 0.55 ? -5 : 5), top + 9);
+}
+
+window.addEventListener('resize', drawHist);
+syncThreshold(0);
+
+(function placeholder() {
+  const rows = ['前期水体面积', '后期水体面积', '稳定水域面积', '净变化面积',
+                '面积变化率', '变化水域占比', '两期有效对比面积', '两期重叠度'];
+  $('tbl').innerHTML = rows.map(k =>
+    '<tr><td class="k">' + k + '</td><td class="v">—</td>' +
+    '<td class="u">' + (k.indexOf('率') > -1 || k.indexOf('占比') > -1 || k.indexOf('重叠度') > -1 ? '%' : 'km²') + '</td></tr>'
+  ).join('');
+})();
+
+drawHist();
+</script>
+</body>
+</html>
